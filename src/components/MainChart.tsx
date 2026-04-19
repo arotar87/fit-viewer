@@ -15,10 +15,14 @@ interface Props {
 
 interface ChartPoint {
   t: number;
+  d: number | null; // distance in km
   power: number | null;
   smoothPower: number | null;
   hr: number | null;
   cadence: number | null;
+  speed: number | null;
+  temperature: number | null;
+  elevation: number | null;
 }
 
 const SAMPLE_THRESHOLD = 3000;
@@ -34,17 +38,28 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
   const [showPower, setShowPower] = useState(true);
   const [showHR, setShowHR] = useState(true);
   const [showCadence, setShowCadence] = useState(true);
+  const [showSpeed, setShowSpeed] = useState(false);
+  const [showTemperature, setShowTemperature] = useState(false);
+  const [showElevation, setShowElevation] = useState(false);
+  const [xAxis, setXAxis] = useState<'time' | 'distance'>('time');
   const [zoneOverlay, setZoneOverlay] = useState<'power' | 'hr' | 'none'>('power');
   const [brushRange, setBrushRange] = useState<{ startIndex: number; endIndex: number } | null>(null);
 
   const allData = useMemo<ChartPoint[]>(() =>
     records.map((r, i) => ({
       t: r.timestamp,
+      d: r.distance,
       power: r.power,
       smoothPower: smoothedPower[i],
       hr: r.heartRate,
       cadence: r.cadence,
+      speed: r.speed,
+      temperature: r.temperature,
+      elevation: r.elevation,
     })), [records, smoothedPower]);
+
+  const hasDistance = allData.some(d => d.d !== null);
+  const xKey = xAxis === 'distance' && hasDistance ? 'd' : 't';
 
   const displayData = useMemo(() => {
     if (!brushRange) return sampleData(allData, SAMPLE_THRESHOLD);
@@ -62,17 +77,36 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
     return Math.max(...vals, 100);
   }, [allData]);
 
+  const maxSpeed = useMemo(() => {
+    const vals = allData.map(d => d.speed ?? 0);
+    return Math.max(...vals, 10);
+  }, [allData]);
+
+  const { minElevation, maxElevation } = useMemo(() => {
+    const vals = allData.map(d => d.elevation).filter((v): v is number => v !== null);
+    if (vals.length === 0) return { minElevation: 0, maxElevation: 100 };
+    return { minElevation: Math.floor(Math.min(...vals) - 10), maxElevation: Math.ceil(Math.max(...vals) + 10) };
+  }, [allData]);
+
+  const { minTemp, maxTemp } = useMemo(() => {
+    const vals = allData.map(d => d.temperature).filter((v): v is number => v !== null);
+    if (vals.length === 0) return { minTemp: 0, maxTemp: 40 };
+    return { minTemp: Math.floor(Math.min(...vals) - 2), maxTemp: Math.ceil(Math.max(...vals) + 2) };
+  }, [allData]);
+
   const duration = records.length > 0 ? records[records.length - 1].timestamp : 0;
   const isLong = duration >= 3600;
 
-  const formatXAxis = useCallback((val: number) => formatTime(val), []);
+  const formatXAxis = useCallback((val: number) =>
+    xKey === 'd' ? `${val.toFixed(1)} km` : formatTime(val),
+  [xKey]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (!active || !payload?.length) return null;
     return (
       <div className="bg-gray-900 border border-gray-700 rounded-lg p-3 text-xs shadow-xl">
-        <p className="text-gray-400 mb-2">{formatTime(label)}</p>
+        <p className="text-gray-400 mb-2">{xKey === 'd' ? `${Number(label).toFixed(2)} km` : formatTime(label)}</p>
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {payload.map((p: any) => (
           <p key={p.dataKey} style={{ color: p.color }} className="mb-0.5">
@@ -93,6 +127,18 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
         <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Activity Chart</h2>
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1 bg-gray-700/50 rounded-lg p-1">
+            {(['time', 'distance'] as const).map(opt => (
+              <button
+                key={opt}
+                onClick={() => setXAxis(opt)}
+                disabled={opt === 'distance' && !hasDistance}
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${xAxis === opt ? 'bg-gray-600 text-white' : 'text-gray-400 hover:text-gray-200'} disabled:opacity-30 disabled:cursor-not-allowed`}
+              >
+                {opt === 'time' ? 'Time' : 'Distance'}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 bg-gray-700/50 rounded-lg p-1">
             {(['none', 'power', 'hr'] as const).map(opt => (
               <button
                 key={opt}
@@ -107,11 +153,14 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
             <input type="checkbox" checked={showRaw} onChange={e => setShowRaw(e.target.checked)} className="rounded" />
             Raw power
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {[
               { key: 'power', label: 'Power', color: '#60a5fa', state: showPower, set: setShowPower },
               { key: 'hr', label: 'HR', color: '#f87171', state: showHR, set: setShowHR },
               { key: 'cad', label: 'Cadence', color: '#34d399', state: showCadence, set: setShowCadence },
+              { key: 'speed', label: 'Speed', color: '#fbbf24', state: showSpeed, set: setShowSpeed },
+              { key: 'temp', label: 'Temp', color: '#f97316', state: showTemperature, set: setShowTemperature },
+              { key: 'elev', label: 'Elevation', color: '#a78bfa', state: showElevation, set: setShowElevation },
             ].map(({ key, label, color, state, set }) => (
               <button
                 key={key}
@@ -144,12 +193,20 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
           ))}
 
           <XAxis
-            dataKey="t"
+            dataKey={xKey}
+            type="number"
+            domain={['dataMin', 'dataMax']}
             tickFormatter={formatXAxis}
             tick={{ fill: '#9ca3af', fontSize: 11 }}
             axisLine={{ stroke: '#4b5563' }}
             tickLine={{ stroke: '#4b5563' }}
-            label={{ value: isLong ? 'h:mm:ss' : 'm:ss', position: 'insideBottomRight', offset: -5, fill: '#6b7280', fontSize: 10 }}
+            label={{
+              value: xKey === 'd' ? 'km' : isLong ? 'h:mm:ss' : 'm:ss',
+              position: 'insideBottomRight',
+              offset: -5,
+              fill: '#6b7280',
+              fontSize: 10,
+            }}
           />
 
           <YAxis
@@ -171,6 +228,36 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
             tickLine={{ stroke: '#4b5563' }}
             label={{ value: 'HR (bpm) / Cadence (rpm)', angle: 90, position: 'insideRight', fill: '#9ca3af', fontSize: 10, offset: 10 }}
           />
+
+          {showSpeed && (
+            <YAxis
+              yAxisId="speed"
+              orientation="right"
+              domain={[0, maxSpeed + 5]}
+              hide
+              tick={{ fill: '#fbbf24', fontSize: 11 }}
+            />
+          )}
+
+          {showElevation && (
+            <YAxis
+              yAxisId="elevation"
+              orientation="left"
+              domain={[minElevation, maxElevation]}
+              hide
+              tick={{ fill: '#a78bfa', fontSize: 11 }}
+            />
+          )}
+
+          {showTemperature && (
+            <YAxis
+              yAxisId="temperature"
+              orientation="right"
+              domain={[minTemp, maxTemp]}
+              hide
+              tick={{ fill: '#f97316', fontSize: 11 }}
+            />
+          )}
 
           <Tooltip content={<CustomTooltip />} />
 
@@ -231,6 +318,53 @@ export default function MainChart({ records, smoothedPower, powerZones, hrZones 
               name="Cadence"
               unit=" rpm"
               stroke="#34d399"
+              strokeWidth={1.5}
+              dot={false}
+              activeDot={{ r: 4 }}
+              connectNulls
+            />
+          )}
+
+          {showElevation && (
+            <Area
+              yAxisId="elevation"
+              type="monotone"
+              dataKey="elevation"
+              name="Elevation"
+              unit=" m"
+              stroke="#a78bfa"
+              fill="#a78bfa"
+              fillOpacity={0.12}
+              strokeWidth={1.5}
+              dot={false}
+              activeDot={{ r: 4 }}
+              connectNulls
+            />
+          )}
+
+          {showSpeed && (
+            <Line
+              yAxisId="speed"
+              type="monotone"
+              dataKey="speed"
+              name="Speed"
+              unit=" km/h"
+              stroke="#fbbf24"
+              strokeWidth={1.5}
+              dot={false}
+              activeDot={{ r: 4 }}
+              connectNulls
+            />
+          )}
+
+          {showTemperature && (
+            <Line
+              yAxisId="temperature"
+              type="monotone"
+              dataKey="temperature"
+              name="Temperature"
+              unit=" °C"
+              stroke="#f97316"
               strokeWidth={1.5}
               dot={false}
               activeDot={{ r: 4 }}

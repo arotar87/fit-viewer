@@ -5,6 +5,8 @@ export interface RideRecord {
   cadence: number | null;
   speed: number | null;
   distance: number | null;
+  temperature: number | null;
+  elevation: number | null;
 }
 
 export interface Zone {

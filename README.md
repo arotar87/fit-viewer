@@ -6,7 +6,10 @@ Built with React + Vite + TypeScript + Recharts + Tailwind CSS.
 ## Features
 
 - Drag-and-drop `.fit` file parsing (client-side, no upload)
-- Power, Heart Rate, Cadence time-series chart with zoom/pan
+- Interactive time-series chart with zoom/pan (brush) and selectable X axis (Time or Distance)
+- Chart metrics (toggle each on/off individually):
+  - Power (smoothed or raw), Heart Rate, Cadence
+  - Speed (km/h), Temperature (°C), Elevation (m)
 - Training zone bands overlay (power or HR zones)
 - Paired Power vs HR time-in-zone comparison bars
 - Normalized Power, TSS, Intensity Factor calculations
